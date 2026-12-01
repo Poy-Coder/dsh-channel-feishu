@@ -280,6 +280,11 @@ scan instead of a manual trip to the console.
   and `listRecentMessages` cold-reads the cursor that predates the reconcile window. That
   closes the gap the Feishu catch-up covers through the messages API. The cold read never
   writes the live cursor back, and it is throttled to one call per five minutes.
+- **`region` must reach the long connection too, not just `baseUrl`.** The SDK's
+  `WSClient` defaults `domain` to `Domain.Feishu`; an international app then dials the
+  China host and the handshake answers `1000040351 Incorrect domain name` — `ready` stays
+  false and inbound goes silent while REST keeps working, which reads like a network
+  problem (issue #8). `wsDomainOf(region, Domain)` is the single mapping point;
 - **The catch-up poll follows activity, not a fixed clock.** One `reconcile` run costs
   one base-API call; a free/standard Feishu tenant allows 10,000 a month shared across
   all self-built apps, so a flat 2-minute poll (21,600/month) empties the quota in about

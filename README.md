@@ -61,7 +61,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.46/dsh-channel-feishu-0.9.46.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.47/dsh-channel-feishu-0.9.47.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -228,6 +228,8 @@ node scripts/wechat-login.mjs --qr   # 二维码直接画在终端，并落一�
 
 写到 `~/.dsh/feishu-channel.json`；也可以用环境变量 `FEISHU_APP_ID` / `FEISHU_APP_SECRET`。
 `region` 中国大陆用 `feishu`，国际版用 `lark`。
+
+> **国际版必须把 region 设成 `lark`**。0.9.47 之前只把 `region` 用在 REST 的 baseUrl 上，长连接漏了域名——国际版应用会连国内域名，日志里持续报 `1000040351 Incorrect domain name`、`ready` 永远 false、消息一条也进不来（[issue #8](https://github.com/Poy-Coder/dsh-channel-feishu/issues/8)）。REST 那边看着正常，所以很容易误判成网络问题。
 
 仓库自带一条命令完成"找凭据 + 校验 + 写文件"：
 
