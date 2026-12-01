@@ -32,7 +32,7 @@
 
 ## 当前版本不支持群聊
 
-0.9.x 只支持**单聊**（你和机器人一对一）。把机器人拉进群不会工作：群消息的会话绑定关系不成立，插件按单聊逻辑处理会直接丢弃。
+0.9.x 只支持**单聊**（你和机器人一对一）。**入站**方向：群里 @ 机器人不会触发回复，日志会记 `reason: chat_type=group` 并丢弃。**出站**方向是通的——`feishu_send_message` 传群 `chat_id` 能正常发到群里，所以「往群里推通知 / 发报表」现在就能用。
 
 群聊要解决的是另一个问题——群里谁在跟 Agent 说话、上下文怎么隔离、多人同时提问怎么排队。这和本插件「一个人、一台机器、一个长期会话」的核心假设正好相反，硬改会同时破坏两边。
 
@@ -72,7 +72,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.48/dsh-channel-feishu-0.9.48.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.49/dsh-channel-feishu-0.9.49.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -328,6 +328,18 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
 allowedUsers:
   - "ou_xxxxxxxxxxxxxxxx"
 ```
+
+### 多人可见的场景必须限制权限
+
+通道回合是无人值守的，`permissionPreset` **不配置时会沿用会话本来的策略**——如果那个会话是 `danger-full-access`，那么任何通过允许名单的人都能让 Agent 以完全权限在本机执行操作。
+
+单聊里这通常没问题（本来就是你自己的会话）。但只要**消息可能被第二个人看到**（群、转发的会话、共享设备），就应该显式收紧：
+
+```yaml
+permissionPreset: workspace-write   # 写限定在工作区，越界走审批卡
+```
+
+这条是 [issue #9](https://github.com/Poy-Coder/dsh-channel-feishu/issues/9) 的反馈者提出来的，虽然群聊不做，但「不要在多人可见的场景里自动拿全权限」这个提醒成立。
 
 微信侧不会有这个窗口：扫码登录时就已经把登录账号绑定为 owner，第一条消息之前权限就定好了。飞书侧的 owner 记在通道状态文件里，删掉状态文件里的 `owner` 字段即可重新绑定。
 
