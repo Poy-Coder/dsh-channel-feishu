@@ -323,6 +323,16 @@ scan instead of a manual trip to the console.
 
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 
+- **Group chat is deliberately out of scope, and there is a better tool for it.** This
+  plugin assumes one person, one machine, one long session; group chat inverts all three
+  (many speakers, per-group isolation, flood control). `@czwjss/feishu-bot-im` already
+  ships it properly — @-trigger only, group eavesdropping (last 20 messages, up to 500,
+  injected as context on the next @), quoted-message context, @-tag sanitising — and
+  `@michengai/dsh-im-connect` covers multi-platform groups with admission control. Point
+  people there instead of re-implementing; issue #7 is the conversation that settled it.
+  If someone only wants group messages archived to files (no agent in the conversation),
+  that is a different, much smaller feature — ask before assuming.
+
 - **No prompt injection**: the inbound message is delivered verbatim; no chat id, no
   "answer with tool X" preamble, so the conversation log stays clean.
 - **Binds the session the user already sees** (desktop profile, `飞书` workspace,

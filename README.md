@@ -34,7 +34,18 @@
 
 0.9.x 只支持**单聊**（你和机器人一对一）。把机器人拉进群不会工作：群消息的会话绑定关系不成立，插件按单聊逻辑处理会直接丢弃。
 
-群聊要解决的是另一个问题——群里谁在跟 Agent 说话、上下文怎么隔离、多人同时提问怎么排队。这些等实际反馈，不在当前版本里做。
+群聊要解决的是另一个问题——群里谁在跟 Agent 说话、上下文怎么隔离、多人同时提问怎么排队。这和本插件「一个人、一台机器、一个长期会话」的核心假设正好相反，硬改会同时破坏两边。
+
+**要群聊请用 [`@czwjss/feishu-bot-im`](https://www.npmjs.com/package/@czwjss/feishu-bot-im)**（`dsh plugin add @czwjss/feishu-bot-im`）。它的群聊做得比这版完整得多：
+
+- 群内 **@ 机器人**或引用机器人消息才触发回复；
+- **群聊旁听**：默认记录未 @ 你的最近 20 条消息作为上下文（可调到 500 条），下次被 @ 时补上——适合「群消息归档 / 主动追踪」这类需求；
+- 引用消息会抓原文当上下文，群内 @ 开关、@所有人默认禁止、非法 @ 标签清理。
+
+多平台（Telegram / Discord / Slack / 飞书 / 微信）可以用 [`@michengai/dsh-im-connect`](https://www.npmjs.com/package/@michengai/dsh-im-connect)，它的群聊带准入控制（允许所有群成员 / 仅已批准用户 / 禁用群聊）和群内审批。
+
+> 这条边界写在这里，是为了不让别人再走一遍：见 [issue #7](https://github.com/Poy-Coder/dsh-channel-feishu/issues/7)。
+> 如果你的需求其实只是「把群消息存成文件方便检索」（不需要 Agent 在群里对话），那和群聊是两件事，可以单独提。
 
 ## 它提供什么
 
@@ -61,7 +72,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.47/dsh-channel-feishu-0.9.47.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.48/dsh-channel-feishu-0.9.48.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
