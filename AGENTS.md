@@ -342,6 +342,14 @@ scan instead of a manual trip to the console.
 
 ## 10. Releasing
 
+### Keep README's 最近更新 table current
+
+The README carries a short 最近更新 table near the top: it is the only place a casual
+visitor can tell the project is still alive without reading 50 releases. Add a row for
+anything a user would notice (a fixed bug, a new switch, a behaviour change) — not for
+internal refactors. Keep it to the last ~6 entries; older ones belong in the release
+notes, which remain the full record.
+
 This package ships often — several times a day while a bug is being chased. That is a
 deliberate trade (fast fixes over long release trains), and it moves the weight onto two
 rules instead of onto a slow cadence:

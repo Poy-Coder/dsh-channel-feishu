@@ -47,6 +47,22 @@
 > 这条边界写在这里，是为了不让别人再走一遍：见 [issue #7](https://github.com/Poy-Coder/dsh-channel-feishu/issues/7)。
 > 如果你的需求其实只是「把群消息存成文件方便检索」（不需要 Agent 在群里对话），那和群聊是两件事，可以单独提。
 
+## 最近更新
+
+项目仍在维护，只是节奏跟着实际使用走——遇到问题就修，没遇到就攒着。下面这些是最近改过的：
+
+| 版本 | 改了什么 |
+|---|---|
+| 0.9.49 | 说清群聊的入站/出站边界（出站能发群、入站只处理单聊），并补一条安全提示：多人可见的场景要显式收紧 `permissionPreset` |
+| 0.9.48 | 把「不支持群聊」这条边界写明白，并指向已经有成熟群聊实现的 [`@czwjss/feishu-bot-im`](https://www.npmjs.com/package/@czwjss/feishu-bot-im) |
+| 0.9.47 | **修国际版（Lark）长连接连错域名**：`region: lark` 现在会传对 SDK 域名，不再报 `1000040351`（[#8](https://github.com/Poy-Coder/dsh-channel-feishu/issues/8)）|
+| 0.9.45 | 扫码创建拆成 `--begin` / `--poll`，Agent 可以把二维码**发给你**，而不是让你去开放平台一步步点 |
+| 0.9.44 | **长任务卡片不再冻结**：飞书约 20 分钟后会关闭流式卡片，现在检测到就自动续卡（最多 6 次，约两小时）|
+| 0.9.42 | **补拉按活跃度降频**：空闲时 30 分钟一次，月 API 消耗从约 21,600 降到 4,800，不再 14 天耗尽免费版额度（[#6](https://github.com/Poy-Coder/dsh-channel-feishu/issues/6)）|
+| 0.9.35→0.9.37 | 权限预设默认值回退：0.9.35 曾默认 `workspace-write`，导致没显式配置的老 profile 静默降级，现已改回「不配置」（[#4](https://github.com/Poy-Coder/dsh-channel-feishu/issues/4)）|
+
+发布说明都以 `修复：` / `功能：` / `安全：` / `文档：` 开头，`/status` 里看到新版本时，瞄一眼标题就知道值不值得更。
+
 ## 它提供什么
 
 - **双向通道**：飞书私聊 → DSH 会话；一轮结束把答复自动发回原聊天，不需要模型调工具
@@ -72,7 +88,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.49/dsh-channel-feishu-0.9.49.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.50/dsh-channel-feishu-0.9.50.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
