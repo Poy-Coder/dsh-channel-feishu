@@ -88,7 +88,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.50/dsh-channel-feishu-0.9.50.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.51/dsh-channel-feishu-0.9.51.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -376,7 +376,7 @@ permissionPreset: workspace-write   # 写限定在工作区，越界走审批卡
 | `/new [内容]` | 开新会话（带内容则作为第一条消息） |
 | `/rename <标题>` | 改名 |
 | `/stop` | 中断进行中的回合 |
-| `/model` | 看/切模型 |
+| `/model` | 看/切模型；列表带编号，直接回复编号即可切换（也可 `/model provider/model`） |
 | `/think` | 看/切思考强度 |
 
 命令在插件侧拦截，不进模型、不占回合。

@@ -216,8 +216,10 @@ The three defaults are security-relevant, so state them when you enable inbound:
    `danger-full-access`).
 3. `feishu-inbound.log` shows `inbound delivered` and `card closed` with `updates > 0`.
 4. `/help` replies with the command list and produces **no** model turn.
-5. `/model` and `/think` list the current route and effort; switching one is reflected on
-   the next turn.
+5. `/model` and `/think` list the current route and effort; `/model` numbers the
+   catalog and a bare number as the next message switches to that row (approvals and
+   pending questions own numeric replies first); `/model provider/model` still works.
+   Switching one is reflected on the next turn.
 
 If any step fails, read the log before changing configuration:
 `~/.dsh/feishu-inbound.log` (JSONL, one record per step).
