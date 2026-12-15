@@ -88,7 +88,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.51/dsh-channel-feishu-0.9.51.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.52/dsh-channel-feishu-0.9.52.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -127,7 +127,7 @@ appId/appSecret，先用飞书接口校验 token，再以 UTF-8 无 BOM 写入�
 
 ## 版本兼容
 
-manifest 里声明了 `engines.dsh`（当前 `>=0.2.2-rc.3 <0.3.0`），DSH 在加载前会按这个范围检查：
+manifest 里声明了 `engines.dsh`（当前 `>=0.2.2-rc.3 <0.4.0`），DSH 在加载前会按这个范围检查：
 
 - **不在范围内**：插件管理器拒绝激活，并给出「要求 … ／当前 …」的说明（设置 → 插件里能看到），不会静默失效；
 - **想强跑**：可以给这一版 DSH 一个精确版本豁免（插件管理器或 `dsh plugin allow-version`），风险自负；

@@ -36,14 +36,17 @@ assert.equal(compareSemver('0.2.2-rc', '0.2.2-rc.1'), -1)
 assert.equal(compareSemver('x', '0.2.2'), undefined)
 
 // 3. The range the manifest declares, evaluated the way DSH does it.
-const range = '>=0.2.2-rc.3 <0.3.0'
+const range = '>=0.2.2-rc.3 <0.4.0'
 assert.equal(PLUGIN_MANIFEST.engines?.dsh, range)
 assert.equal(versionSatisfies('0.2.2-rc.3', range), true)
 assert.equal(versionSatisfies('0.2.2', range), true)
 assert.equal(versionSatisfies('0.2.9', range), true)
 assert.equal(versionSatisfies('0.2.2-rc.2', range), false)
 assert.equal(versionSatisfies('0.2.1', range), false)
-assert.equal(versionSatisfies('0.3.0', range), false)
+assert.equal(versionSatisfies('0.3.0-rc.2', range), true)
+assert.equal(versionSatisfies('0.3.0', range), true)
+assert.equal(versionSatisfies('0.3.9', range), true)
+assert.equal(versionSatisfies('0.4.0', range), false)
 assert.equal(versionSatisfies('1.0.0', range), false)
 assert.equal(versionSatisfies('not-a-version', range), false)
 assert.equal(versionSatisfies('0.2.2', ''), false)
