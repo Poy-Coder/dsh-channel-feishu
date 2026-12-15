@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.54 | **扫码添加飞书账号**：`feishu-login.mjs --account <id> --begin/--poll` 写入 `feishu-accounts.json`，最多 15 秒自动接入，不用重启 |
 | 0.9.53 | **飞书多账号**：一个通道行接多个飞书应用/机器人（`accounts`），每个账号独立状态文件、会话和子工作区 |
 | 0.9.52 | 适配 DSH 0.3：`engines.dsh` 放宽到 `<0.4.0` |
 | 0.9.49 | 说清群聊的入站/出站边界（出站能发群、入站只处理单聊），并补一条安全提示：多人可见的场景要显式收紧 `permissionPreset` |
@@ -90,7 +91,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.53/dsh-channel-feishu-0.9.53.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.54/dsh-channel-feishu-0.9.54.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -367,8 +368,21 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
 - 每个账号的子工作区是 `<workspacePath>/<label>/`，会话 cwd 指向它；
 - 多账号模式下**顶层 `sessionId` 被忽略**，不会让多个账号共用同一个会话；想保留旧单账号会话，把 `feishu-channel-state.json` 复制成 `feishu-channel-state.<id>.json`；
 - 飞书的 open_id **按应用分配**：同一个人在不同机器人下 open_id 不同。账号条目没写 `allowedUsers` 时继承全局，所以多账号时通常要给每个账号写自己的 `allowedUsers`（或全局留空，让每个账号第一次发言的人各自成为 owner）；
-- 凭据写在账号条目里；`~/.dsh/feishu-channel.json` 只服务单账号（不填 `accounts` 的旧行为不变）；
+- 凭据可以写在账号条目里，也可以用扫码写入 `~/.dsh/feishu-accounts.json`；`~/.dsh/feishu-channel.json` 只服务单账号（不填 `accounts` 的旧行为不变）；
 - 出站工具（`feishu_send_message` / `feishu_send_file`）会从发起调用的会话反查所属账号，用该账号的凭据与默认聊天发送。
+
+### 扫码添加账号（免重启）
+
+```bash
+node scripts/feishu-login.mjs --account fs2 --label 小满 --begin
+# 把返回的 url / qrImage 发给要添加机器人的人；对方在手机飞书里确认后：
+node scripts/feishu-login.mjs --account fs2 --poll
+```
+
+- 凭据写进 `~/.dsh/feishu-accounts.json`（按账号 id 保存；`appId` / `appSecret` / `region` / `label` / `ownerOpenId`），不会覆盖 `~/.dsh/feishu-channel.json` 里的单账号凭据；
+- 新账号最多 15 秒自动接入，**不用重启**（删账号仍需重启）；已有账号要补权限用 `--fix --account fs2`，查看用 `--status --account fs2`；
+- 扫码人会被记为该账号的 `ownerOpenId`，并作为它的 `allowedUsers`；如果平台没返回 open_id，就按普通规则由第一条消息绑定 owner——此时若全局 `allowedUsers` 非空会挡住新机器人的消息，多账号时建议清空全局 `allowedUsers`，或给每个账号单独写自己的名单；
+- 多账号的 `accountId` 在内部用账号 id（如 `fs2`），每个账号的状态文件与子工作区与上面自动账号一致。
 
 ## 允许名单
 

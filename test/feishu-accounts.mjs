@@ -4,12 +4,20 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-feishu-accounts-'))
 process.env.DSH_HOME = home
+// Written before the provider reads it: an account added by QR login lives here,
+// not in the row's `accounts` list.
+writeFileSync(join(home, 'feishu-accounts.json'), JSON.stringify({
+  qr1: {
+    appId: 'cli_qr', appSecret: 'sec_qr', region: 'feishu',
+    defaultChatId: 'oc_qr', ownerOpenId: 'ou_owner', label: '扫码号',
+  },
+}, null, 2))
 
 const { channelAccounts, configForAccount } = await import('../index.js')
 const { createFeishuProvider } = await import('../providers/feishu.js')
@@ -76,6 +84,14 @@ test('飞书 provider 按账号解析凭据，记住 chat/card 归属', async ()
     assert.equal(provider.settings('fs1').appId, 'cli_a')
     assert.equal(provider.settings('fs2').defaultChatId, '')
     assert.equal((await provider.settingsAsync('fs2')).appSecret, 'sec_b')
+    // A QR-added account is resolved from feishu-accounts.json even though it is
+    // not in the row's accounts list; the scanner becomes its allow-list owner.
+    assert.equal(provider.settings('qr1').appId, 'cli_qr')
+    assert.equal(provider.settings('qr1').defaultChatId, 'oc_qr')
+    const extra = provider.extraAccounts()
+    assert.deepEqual(extra.map((account) => account.id), ['qr1'])
+    assert.equal(extra[0].label, '扫码号')
+    assert.deepEqual(extra[0].allowedUsers, ['ou_owner'])
 
     // Explicit account id: send through fs1.
     calls.length = 0
@@ -100,6 +116,20 @@ test('飞书 provider 按账号解析凭据，记住 chat/card 归属', async ()
     assert.ok(calls.some((c) => c.url.endsWith('/tenant_access_token/internal') && c.body.app_id === 'cli_b'))
     const send2 = calls.find((c) => c.url.includes('/im/v1/messages'))
     assert.equal(send2.auth, 'Bearer tok-cli_b')
+
+    // QR-added account: inbound tagged qr1 routes later sends through its app.
+    provider.parseInbound({
+      __feishuAccountId: 'qr1',
+      message: {
+        message_id: 'm3', chat_id: 'oc_qrchat', chat_type: 'p2p', message_type: 'text',
+        content: JSON.stringify({ text: 'hi' }),
+      },
+      sender: { sender_id: { open_id: 'ou_owner' }, sender_type: 'user' },
+    })
+    calls.length = 0
+    await provider.sendText({ chatId: 'oc_qrchat', text: '三' })
+    assert.ok(calls.some((c) => c.url.endsWith('/tenant_access_token/internal') && c.body.app_id === 'cli_qr'))
+    assert.equal(calls.find((c) => c.url.includes('/im/v1/messages')).auth, 'Bearer tok-cli_qr')
 
     // A card created by fs1 keeps using fs1 for update/close without accountId.
     calls.length = 0

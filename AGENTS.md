@@ -328,7 +328,8 @@ scan instead of a manual trip to the console.
 
 ## 8b. Multi-account bounds
 
-`accounts` is the only multi-account mechanism: each entry owns its state file
+(`accounts` or the provider's `feishu-accounts.json`/`wechat-accounts.json` login file)
+is the only multi-account mechanism: each entry owns its state file
 (`<stateFile minus .json>.<id>.json`), a sub-workspace under `workspacePath/<label>`,
 and its own session. `configForAccount()` clears the inherited `sessionId` and
 `defaultChatId` so two accounts can never share one conversation or one default chat.
@@ -341,6 +342,11 @@ each account's state file (`accountIdForExec`), so one tool registration serves 
 account. Never let an account fall back to the single-account credentials file: mixing
 appIds/secrets/defaultChatId across apps is worse than missing credentials. Runtime
 markers stay per account (`runtimeMarkerPath` keeps the `-state.<id>` suffix).
+`scripts/feishu-login.mjs --account <id> [--label ...]` writes `feishu-accounts.json`
+(with `ownerOpenId` when the registration returns it); the provider's `extraAccounts()`
+advertises them and `startInbound` starts them within one 15 s poll — no restart. A
+file-only account carries no config entry, so the provider resolves its appId/appSecret
+from that file, and its `allowedUsers` comes from `ownerOpenId` when present.
 
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 
