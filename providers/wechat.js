@@ -15,7 +15,8 @@
  * There is no editable message and no card, so `card.*` is implemented on top of
  * `text-stream.js`: a turn is delivered as ONE plain-text message (progress notes
  * while it runs, then the whole answer), and only an answer over the size cap is
- * continued in a second message.
+ * continued in a second message. Real-time per-segment/step pushing (0.1.40/0.1.41)
+ * was withdrawn: every segment becomes a separate noisy WeChat message.
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -385,6 +386,29 @@ export function splitForWechat(text, limit = 1800) {
   return parts
 }
 
+/**
+ * Flatten a Feishu `post` payload back to plain text.
+ *
+ * `answerMode: native` hands each finished step to the provider as a `post`.
+ * WeChat has no rich message, so the blocks become lines and the normal chunked
+ * sender does the rest.
+ */
+export function postToPlainText(post) {
+  const content = post?.zh_cn?.content ?? post?.en_us?.content ?? []
+  const lines = []
+  for (const row of Array.isArray(content) ? content : []) {
+    const parts = []
+    for (const item of Array.isArray(row) ? row : []) {
+      if (!item) continue
+      const text = String(item.text ?? '')
+      if (item.tag === 'a' && item.href) parts.push(text ? `${text} (${item.href})` : String(item.href))
+      else parts.push(text)
+    }
+    lines.push(parts.join(''))
+  }
+  return lines.join('\n')
+}
+
 const typingTickets = new Map()
 /** When the last cold read ran; the reconcile loop fires far more often than one is useful. */
 let lastColdReadAt = 0
@@ -524,7 +548,8 @@ export function createWechatProvider(config = {}, deps = {}) {
 
   // WeChat has no message editing: a turn is one bubble, not a paragraph feed.
   // Only the hard size cap still splits, so a very long answer survives the
-  // client's per-message limit.
+  // client's per-message limit. Streaming by segment was tried in 0.1.40 and
+  // reverted in 0.1.42 — it turned one reply into several noisy messages.
   const streamLimits = {
     ...streamLimitsFromConfig(config),
     minParagraphChars: Number.POSITIVE_INFINITY,
@@ -669,6 +694,15 @@ export function createWechatProvider(config = {}, deps = {}) {
   }
 
   /**
+   * Native answers arrive as Feishu `post` payloads. Without this method the
+   * framework treats WeChat as lacking native answers and silently drops every
+   * step, so `answerMode: native` could never deliver anything.
+   */
+  async function sendRichText({ chatId, post, accountId }) {
+    return await sendText({ chatId, text: postToPlainText(post), accountId })
+  }
+
+  /**
    * Send one chunk, retrying a transient failure.
    *
    * A `ret=-2 prepare failed` means the cached context token was rejected; that is
@@ -716,21 +750,20 @@ export function createWechatProvider(config = {}, deps = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // Streaming: WeChat has no message edit, but a repeated `sendmessage` with the
-  // same `client_id` and `message_state: GENERATING` updates the same bubble in
-  // place (verified on the phone), so one answer can grow live instead of being
-  // split into a feed of paragraphs. FINISH marks it done.
+  // One bubble per turn. WeChat has no message edit; measured on the phone, a
+  // repeated `sendmessage` with the same `client_id` and `message_state: GENERATING`
+  // did not update the painted bubble, and only the FINISH frame rendered. Pushing
+  // each segment as its own message (0.1.40/0.1.41) reached the user but flooded
+  // the chat, so the reply is sent once at turn end; only the size cap splits it.
   // -------------------------------------------------------------------------
-  const STREAM_INTERVAL_MS = Number(config.streamIntervalMs) >= 0 ? Number(config.streamIntervalMs) : 900
   const MAX_STREAM_CHARS = 4000
-  const STREAMING_STATE = 1
 
   async function sendStreaming(stream, text, final) {
     const clipped = text.length > MAX_STREAM_CHARS ? text.slice(0, MAX_STREAM_CHARS) : text
     const messageId = await sendMessage(
       stream.chatId,
       [{ type: ITEM_TEXT, text_item: { text: clipped } }],
-      { clientId: stream.clientId, state: final ? MSG_STATE_FINISH : STREAMING_STATE },
+      { clientId: stream.clientId, state: final ? MSG_STATE_FINISH : 1 },
     )
     stream.lastSentAt = Date.now()
     stream.lastSentText = text
@@ -746,20 +779,8 @@ export function createWechatProvider(config = {}, deps = {}) {
     await sendStreaming(stream, text, final)
   }
 
-  function scheduleStreamFlush(stream, delay) {
-    if (stream.timer) return
-    stream.timer = setTimeout(() => {
-      stream.timer = undefined
-      // A failed update must not become an unhandled rejection: the final
-      // FINISH still carries the whole answer.
-      void flushStream(stream).catch((error) => {
-        log({ event: 'stream', result: 'failed', reason: String(error).slice(0, 200) })
-      })
-    }, Math.max(0, delay))
-    stream.timer.unref?.()
-  }
-
-  async function sendAttachment({ chatId, path, name }) {
+  async function sendAttachment({ chatId, path, name, accountId }) {
+    if (accountId && chatId) chatAccounts.set(String(chatId), String(accountId))
     const plain = readFileSync(path)
     const ext = extname(name ?? path).toLowerCase()
     const isImage = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'].includes(ext)
@@ -776,7 +797,7 @@ export function createWechatProvider(config = {}, deps = {}) {
     const item = isImage
       ? { type: ITEM_IMAGE, image_item: { media, mid_size: uploaded.cipherSize } }
       : { type: ITEM_FILE, file_item: { media, file_name: uploaded.fileName, len: String(uploaded.size) } }
-    const messageId = await sendMessage(chatId, [item])
+    const messageId = await sendMessage(chatId, [item], { accountId })
     return { ok: true, kind: isImage ? 'image' : 'file', key: uploaded.filekey, messageId, bytes: uploaded.size, chatId }
   }
 
@@ -787,11 +808,11 @@ export function createWechatProvider(config = {}, deps = {}) {
     freeTextAnswers: true,
     credentialsFilePath: wechatCredentialsFilePath,
 
-    settings: () => settingsOf(),
-    async settingsAsync() { return settingsOf() },
+    settings: (accountId) => accountSettings(accountId),
+    async settingsAsync(accountId) { return accountSettings(accountId) },
 
-    async checkStatus() {
-      const settings = settingsOf()
+    async checkStatus(signal, accountId) {
+      const settings = accountSettings(accountId)
       if (!settings.configured) {
         return { configured: false, tokenOk: false, defaultChatId: '', baseUrl: settings.baseUrl, error: '缺少 botToken/accountId' }
       }
@@ -816,6 +837,7 @@ export function createWechatProvider(config = {}, deps = {}) {
     },
 
     sendText,
+    sendRichText,
     sendAttachment,
 
     /**
@@ -1019,10 +1041,9 @@ export function createWechatProvider(config = {}, deps = {}) {
           await runActions(stream, stream.engine.push(text))
           return { ok: true }
         }
-        // Measured on the phone: the client ignores GENERATING frames for a
-        // bubble it already painted and only renders the FINISH one, so the
-        // in-place "streaming" never showed. Keep the text and send it once at
-        // the end instead of producing duplicate bubbles.
+        // The client ignores GENERATING frames for a bubble it already painted and
+        // renders only the FINISH frame; per-segment pushing (0.1.40/0.1.41) sent
+        // several noisy messages. Keep the answer and send it once at the end.
         stream.lastText = text
         lastContentByCard.set(cardId, text)
         return { ok: true }

@@ -53,6 +53,8 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.53 | **飞书多账号**：一个通道行接多个飞书应用/机器人（`accounts`），每个账号独立状态文件、会话和子工作区 |
+| 0.9.52 | 适配 DSH 0.3：`engines.dsh` 放宽到 `<0.4.0` |
 | 0.9.49 | 说清群聊的入站/出站边界（出站能发群、入站只处理单聊），并补一条安全提示：多人可见的场景要显式收紧 `permissionPreset` |
 | 0.9.48 | 把「不支持群聊」这条边界写明白，并指向已经有成熟群聊实现的 [`@czwjss/feishu-bot-im`](https://www.npmjs.com/package/@czwjss/feishu-bot-im) |
 | 0.9.47 | **修国际版（Lark）长连接连错域名**：`region: lark` 现在会传对 SDK 域名，不再报 `1000040351`（[#8](https://github.com/Poy-Coder/dsh-channel-feishu/issues/8)）|
@@ -88,7 +90,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.52/dsh-channel-feishu-0.9.52.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.53/dsh-channel-feishu-0.9.53.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -158,7 +160,7 @@ schtasks /Create /SC MINUTE /MO 30 /TN "DSHFeishuPluginHealth" `
 
 ## 纯文本通道（微信）
 
-微信 ClawBot 没有卡片，也不能编辑消息；实测客户端只在收到 FINISH 时渲染一次，重复 `client_id` 的 GENERATING 帧会被当成重复消息——所以这条通道**不做流式**，走另一套策略（`providers/wechat.js` + `providers/text-stream.js`）。
+微信 ClawBot 没有卡片，也不能编辑消息；实测客户端只在收到 FINISH 时渲染一次，重复 `client_id` 的 GENERATING 帧会被当成重复消息——所以这条通道**不做流式、也不分段推送**，走另一套策略（`providers/wechat.js` + `providers/text-stream.js`）：进度用低频进度气泡，整轮答案在结束时发一条完整消息。
 
 **能用的部分**：文本/图片/文件双向收发、提问卡以纯文本编号发出、输入状态、进度消息、一轮一条完整回答（超长才拆续条）、独立工作区（`<非系统盘>/dsh/wechat`），飞书与微信可同时在线（两个 bundle）。
 
@@ -206,7 +208,7 @@ node scripts/wechat-login.mjs --qr   # 二维码直接画在终端，并落一�
 
 进度有节奏、不刷屏：**每轮第一条**在 `textProgressSeconds` 后发出（附带 `/why 看状态` 提示，因为没有卡片的通道不给这个提示就永远发现不了该命令），之后每 3 分钟最多一条、每轮最多 3 条；正文一开始就不再发进度。飞书通道忽略这个参数（它用卡片刷新）。
 
-**正文**：**一轮一条完整消息**，不拆段、不做流式帧（客户端限制，实测无法原地刷新）。只有超过 1800 字的回答才按上限拆续条；发送失败会隔 800ms 重试一次。
+**正文**：**一轮一条完整消息**，不拆段、不做流式帧（客户端限制，实测无法原地刷新）。只有超过 1800 字的回答才按上限拆续条；发送失败按 0 / 0.8s / 2s / 5s 退避重试。
 
 **投递可靠性**：`context_token` 由入站消息签发且会过期，过期后发送返回 `ret=-2 prepare failed`；插件不会删除已存的 token（删了会让后续回复彻底发不出去），失败时只做一次无 token 重试并记录 `finish-failed`。
 
@@ -333,6 +335,40 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
 1. 开放平台建**企业自建应用**，开「机器人」能力，加权限 `im:message.p2p_msg:readonly`、`im:message:send_as_bot`、`im:resource`（发文件用）、`cardkit:card:write`（卡片）、`im:message.react`（表情回执，`reactions: false` 时可不加）；
 2. 事件订阅选**长连接**，加 `im.message.receive_v1` 和 `card.action.trigger`（**少了后者，问答卡和审批卡能显示但点不动**）；
 3. 发布版本并等审核通过。
+
+## 多账号（多个飞书应用/机器人）
+
+一个通道行可以接多个飞书应用，每个应用是一个独立机器人：各有自己的状态文件、会话和子工作区，互不干扰。
+
+```yaml
+- id: feishu-channel
+  name: "dsh-channel-feishu"
+  config:
+    provider: feishu
+    enabled: true
+    inboundEnabled: true
+    sessionMode: create
+    accounts:
+      - id: fs1
+        label: 阿彻
+        appId: cli_xxxxxxxx
+        appSecret: xxxxxxxx
+        defaultChatId: oc_xxxxxxxx    # 可选：主动通知的默认聊天
+        allowedUsers: ["ou_xxx"]      # 可选：这个机器人自己的白名单
+      - id: fs2
+        label: 小满
+        appId: cli_yyyyyyyy
+        appSecret: yyyyyyyy
+        defaultChatId: oc_yyyyyyyy
+    workspacePath: "D:\\dsh\\feishu"
+```
+
+- 账号的状态文件是 `<stateFile 去掉 .json>.<id>.json`（默认 `~/.dsh/feishu-channel-state.<id>.json`）：会话、owner、去重记录都在里面；
+- 每个账号的子工作区是 `<workspacePath>/<label>/`，会话 cwd 指向它；
+- 多账号模式下**顶层 `sessionId` 被忽略**，不会让多个账号共用同一个会话；想保留旧单账号会话，把 `feishu-channel-state.json` 复制成 `feishu-channel-state.<id>.json`；
+- 飞书的 open_id **按应用分配**：同一个人在不同机器人下 open_id 不同。账号条目没写 `allowedUsers` 时继承全局，所以多账号时通常要给每个账号写自己的 `allowedUsers`（或全局留空，让每个账号第一次发言的人各自成为 owner）；
+- 凭据写在账号条目里；`~/.dsh/feishu-channel.json` 只服务单账号（不填 `accounts` 的旧行为不变）；
+- 出站工具（`feishu_send_message` / `feishu_send_file`）会从发起调用的会话反查所属账号，用该账号的凭据与默认聊天发送。
 
 ## 允许名单
 

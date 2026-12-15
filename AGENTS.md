@@ -313,8 +313,11 @@ scan instead of a manual trip to the console.
   a frozen card on a 19-minute turn (2026-11-24);
 - **A plain-text channel (WeChat) gets progress on a cadence, not a stream.** With no
   editable message there is no card to update, so `providers/text-stream.js` pushes one
-  bubble after `textProgressSeconds` (30 s), then one per gap (180 s), at most three per
-  turn. The `/why` hint lives **only** on the first WeChat bubble (`· /why 看状态`): a
+  progress bubble after `textProgressSeconds` (30 s), then one per gap (180 s), at most three per
+  turn. The answer is ONE plain-text message at turn end (only >1800 chars split; over 4000 the
+  overflow is a follow-up message). Per-segment/step pushing was tried in 0.1.40/0.1.41 and
+  withdrawn in 0.1.42 because every segment became a separate noisy WeChat message; the
+  `card.step` hook and `engine.flushStep` were removed with it. The `/why` hint lives **only** on the first WeChat bubble (`· /why 看状态`): a
   plain-text chat otherwise never discovers the command, while a Feishu card is already
   updating and must stay terse — do not put the hint into `progressText`, which both
   channels share. Two traps live here: a dedupe key that strips the elapsed time makes
@@ -322,6 +325,22 @@ scan instead of a manual trip to the console.
   bug where only the 30 s bubble ever appeared), and the WeChat row loads a **generated
   copy** (`dsh-channel-wechat`), so editing the source alone leaves WeChat on old code —
   run `build-wechat.mjs` (or `sync-check.ps1` will report it).
+
+## 8b. Multi-account bounds
+
+`accounts` is the only multi-account mechanism: each entry owns its state file
+(`<stateFile minus .json>.<id>.json`), a sub-workspace under `workspacePath/<label>`,
+and its own session. `configForAccount()` clears the inherited `sessionId` and
+`defaultChatId` so two accounts can never share one conversation or one default chat.
+For Feishu the entry carries `appId`/`appSecret` (plus optional `region`/
+`defaultChatId`/`allowedUsers`); the provider resolves credentials per account and
+remembers chat/card/message/cot → account in process-local maps. `connect({accountId})`
+tags inbound events with `__feishuAccountId`; the provider's `parseInbound` wrapper
+records the mapping. Tools resolve the account from `exec.agent`'s session against
+each account's state file (`accountIdForExec`), so one tool registration serves every
+account. Never let an account fall back to the single-account credentials file: mixing
+appIds/secrets/defaultChatId across apps is worse than missing credentials. Runtime
+markers stay per account (`runtimeMarkerPath` keeps the `-state.<id>` suffix).
 
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 

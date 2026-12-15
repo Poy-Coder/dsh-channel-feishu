@@ -237,6 +237,16 @@ typingCalls = calls.slice(before).filter((call) => call.url.endsWith('/ilink/bot
 assert.equal(typingCalls.at(-1).body.status, 2, 'close cancels typing')
 assert.equal(typingCalls.at(-1).body.ilink_user_id, 'user@im.wechat')
 
+// Native answers (`answerMode: native`) arrive as Feishu `post` payloads; WeChat
+// flattens them back to plain text instead of silently dropping the step.
+const beforeNative = calls.length
+const native = await provider.sendRichText({
+  chatId: 'user@im.wechat',
+  post: { zh_cn: { title: '', content: [[{ tag: 'text', text: '第一步完成' }], [{ tag: 'text', text: '接着做第二步' }]] } },
+})
+assert.ok(native.messageId, 'native 回退到普通文本发送')
+assert.match(calls.slice(beforeNative).find((call) => call.url.endsWith('/ilink/bot/sendmessage')).body.msg.item_list[0].text_item.text, /第一步完成\n接着做第二步/)
+
 // A card-less channel rejects raw cards so the framework falls back to text.
 await assert.rejects(() => provider.card.createRaw({ card: {} }))
 
