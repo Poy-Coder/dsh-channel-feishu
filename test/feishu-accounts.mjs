@@ -23,8 +23,8 @@ const { channelAccounts, configForAccount } = await import('../index.js')
 const { createFeishuProvider } = await import('../providers/feishu.js')
 
 const accounts = [
-  { id: 'fs1', label: '阿彻', appId: 'cli_a', appSecret: 'sec_a', defaultChatId: 'oc_chat1', allowedUsers: ['ou_1'] },
-  { id: 'fs2', label: '小满', appId: 'cli_b', appSecret: 'sec_b' },
+  { id: 'fs1', label: '账号A', appId: 'cli_a', appSecret: 'sec_a', defaultChatId: 'oc_chat1', allowedUsers: ['ou_1'] },
+  { id: 'fs2', label: '账号B', appId: 'cli_b', appSecret: 'sec_b' },
 ]
 const base = { provider: 'feishu', workspacePath: 'C:/feishu-base' }
 
@@ -38,8 +38,8 @@ test('飞书账号列表包含 app 凭据与独立路径', () => {
   assert.notEqual(first.stateFile, second.stateFile)
   assert.match(first.stateFile, /fs1\.json$/)
   assert.notEqual(first.workspacePath, second.workspacePath)
-  assert.match(first.workspacePath, /阿彻$/)
-  assert.match(second.workspacePath, /小满$/)
+  assert.match(first.workspacePath, /账号A$/)
+  assert.match(second.workspacePath, /账号B$/)
   assert.equal(first.appId, 'cli_a')
   assert.equal(second.appId, 'cli_b')
   assert.equal(first.defaultChatId, 'oc_chat1')

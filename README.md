@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.56 | 文档：多账号示例里的账号名改为中性的「账号A / 账号B」 |
 | 0.9.54 | **扫码添加飞书账号**：`feishu-login.mjs --account <id> --begin/--poll` 写入 `feishu-accounts.json`，最多 15 秒自动接入，不用重启 |
 | 0.9.53 | **飞书多账号**：一个通道行接多个飞书应用/机器人（`accounts`），每个账号独立状态文件、会话和子工作区 |
 | 0.9.52 | 适配 DSH 0.3：`engines.dsh` 放宽到 `<0.4.0` |
@@ -91,7 +92,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.55/dsh-channel-feishu-0.9.55.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.56/dsh-channel-feishu-0.9.56.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -351,13 +352,13 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
     sessionMode: create
     accounts:
       - id: fs1
-        label: 阿彻
+        label: 账号A
         appId: cli_xxxxxxxx
         appSecret: xxxxxxxx
         defaultChatId: oc_xxxxxxxx    # 可选：主动通知的默认聊天
         allowedUsers: ["ou_xxx"]      # 可选：这个机器人自己的白名单
       - id: fs2
-        label: 小满
+        label: 账号B
         appId: cli_yyyyyyyy
         appSecret: yyyyyyyy
         defaultChatId: oc_yyyyyyyy
@@ -374,7 +375,7 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
 ### 扫码添加账号（免重启）
 
 ```bash
-node scripts/feishu-login.mjs --account fs2 --label 小满 --begin
+node scripts/feishu-login.mjs --account fs2 --label 账号B --begin
 # 把返回的 url / qrImage 发给要添加机器人的人；对方在手机飞书里确认后：
 node scripts/feishu-login.mjs --account fs2 --poll
 ```

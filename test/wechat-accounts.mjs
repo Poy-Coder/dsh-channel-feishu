@@ -11,8 +11,8 @@ import { channelAccounts, configForAccount } from '../index.js'
 
 const base = { provider: 'wechat', workspacePath: 'C:/base-workspace' }
 const accounts = [
-  { id: 'wx1', label: '阿彻', accountId: 'bot-1@im.bot', botToken: 'token-1' },
-  { id: 'wx2', label: '小满', accountId: 'bot-2@im.bot', botToken: 'token-2' },
+  { id: 'wx1', label: '账号A', accountId: 'bot-1@im.bot', botToken: 'token-1' },
+  { id: 'wx2', label: '账号B', accountId: 'bot-2@im.bot', botToken: 'token-2' },
 ]
 
 test('no accounts = legacy single account, untouched config', () => {
@@ -29,8 +29,8 @@ test('各账号的 stateFile 与子工作区互不相同', () => {
   assert.match(first.stateFile, /wx1\.json$/)
   assert.match(second.stateFile, /wx2\.json$/)
   assert.notEqual(first.workspacePath, second.workspacePath)
-  assert.match(first.workspacePath, /阿彻$/)
-  assert.match(second.workspacePath, /小满$/)
+  assert.match(first.workspacePath, /账号A$/)
+  assert.match(second.workspacePath, /账号B$/)
 })
 
 test('账号条目补上自己的凭据', () => {
