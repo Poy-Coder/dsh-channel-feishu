@@ -19,6 +19,12 @@ process.env.WECHAT_BOT_TOKEN = ''
 writeFileSync(join(home, 'wechat-channel.json'), JSON.stringify({
   botToken: 'file-token', accountId: 'file-bot@im.bot', userId: 'user@im.wechat', baseUrl: 'https://ilink.test',
 }))
+// A second copy of the legacy bot plus an unrelated account: only the unrelated
+// one may be started as an extra account (issue #5).
+writeFileSync(join(home, 'wechat-accounts.json'), JSON.stringify({
+  dup: { accountId: 'file-bot@im.bot', botToken: 'file-token' },
+  other: { accountId: 'other-bot@im.bot', botToken: 'other-token' },
+}, null, 2))
 
 const { createWechatProvider, resolveWechatSettings, decryptMedia, parseAesKey } = await import('../providers/wechat.js')
 
@@ -99,6 +105,7 @@ assert.deepEqual(parseWeixinJson(''), {})
 // 3. Inbound: text, image key registration, context token, typing
 // ---------------------------------------------------------------------------
 const provider = createWechatProvider({}, { log: () => {} })
+assert.deepEqual(provider.extraAccounts().map((account) => account.id), ['other'], '单账号凭据不能被 extraAccounts 重复启动')
 const inbound = provider.parseInbound({
   message_id: 7527956516348258,
   from_user_id: 'user@im.wechat',

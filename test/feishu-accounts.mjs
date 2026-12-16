@@ -10,9 +10,15 @@ import { join } from 'node:path'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-feishu-accounts-'))
 process.env.DSH_HOME = home
+// The legacy single-account app. An entry for the same app in feishu-accounts.json
+// must not start a second connection beside it.
+writeFileSync(join(home, 'feishu-channel.json'), JSON.stringify({
+  appId: 'cli_legacy', appSecret: 'sec_legacy',
+}, null, 2))
 // Written before the provider reads it: an account added by QR login lives here,
 // not in the row's `accounts` list.
 writeFileSync(join(home, 'feishu-accounts.json'), JSON.stringify({
+  qrdup: { appId: 'cli_legacy', appSecret: 'sec_legacy' },
   qr1: {
     appId: 'cli_qr', appSecret: 'sec_qr', region: 'feishu',
     defaultChatId: 'oc_qr', ownerOpenId: 'ou_owner', label: '扫码号',

@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.57 | 修复：单账号凭据与扫码凭据指向同一个 bot 时不再重复启动 inbound（微信 #5） |
 | 0.9.56 | 文档：多账号示例里的账号名改为中性的「账号A / 账号B」 |
 | 0.9.54 | **扫码添加飞书账号**：`feishu-login.mjs --account <id> --begin/--poll` 写入 `feishu-accounts.json`，最多 15 秒自动接入，不用重启 |
 | 0.9.53 | **飞书多账号**：一个通道行接多个飞书应用/机器人（`accounts`），每个账号独立状态文件、会话和子工作区 |
@@ -92,7 +93,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.56/dsh-channel-feishu-0.9.56.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.57/dsh-channel-feishu-0.9.57.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
