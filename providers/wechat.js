@@ -47,6 +47,7 @@ const UPLOAD_IMAGE = 1
 const UPLOAD_FILE = 3
 const ITEM_TEXT = 1
 const ITEM_IMAGE = 2
+const ITEM_VOICE = 3
 const ITEM_FILE = 4
 const MSG_TYPE_BOT = 2
 const MSG_STATE_FINISH = 2
@@ -299,6 +300,14 @@ async function post(settings, path, body, timeoutMs = API_TIMEOUT_MS, externalSi
 
 const contextTokens = new Map()
 let contextTokensLoaded = false
+/**
+ * Tokens are per bot as well as per user: `ilink_user_id` names the person, so
+ * two bots logged into the same WeChat user would otherwise share one token —
+ * the second bot would send with a token only the first bot's conversation
+ * accepts. Entries written before this dimension existed keep their bare
+ * `userId` key and are only trusted for the single-account bot that wrote them.
+ */
+const contextTokenKey = (accountId, userId) => `${String(accountId ?? '').trim()}|${String(userId ?? '')}`
 function loadContextTokens() {
   if (contextTokensLoaded) return
   contextTokensLoaded = true
@@ -339,10 +348,11 @@ export function quoteTextOf(items) {
   return parts.join(' | ')
 }
 
-function rememberContextToken(userId, token) {
+function rememberContextToken(userId, token, accountId = '') {
   if (!userId || !token) return
   loadContextTokens()
-  contextTokens.set(userId, token)
+  const account = String(accountId ?? '').trim()
+  contextTokens.set(account ? contextTokenKey(account, userId) : String(userId), token)
   persistContextTokens()
 }
 function persistContextTokens() {
@@ -351,13 +361,23 @@ function persistContextTokens() {
     writeFileSync(contextTokenPath(), JSON.stringify(Object.fromEntries(contextTokens), null, 2), { mode: 0o600 })
   } catch { /* best effort */ }
 }
-const contextTokenOf = (userId) => {
+const contextTokenOf = (userId, accountId = '') => {
   loadContextTokens()
-  return contextTokens.get(userId) ?? ''
+  const id = String(userId ?? '')
+  const account = String(accountId ?? '').trim()
+  if (!account) return contextTokens.get(id) ?? ''
+  const scoped = contextTokens.get(contextTokenKey(account, id))
+  if (scoped) return scoped
+  const legacy = contextTokens.get(id) ?? ''
+  if (!legacy) return ''
+  let singleAccount = ''
+  try { singleAccount = String(readCredentials().accountId ?? '').trim() } catch { singleAccount = '' }
+  return singleAccount && singleAccount === account ? legacy : ''
 }
-function forgetContextToken(userId) {
+function forgetContextToken(userId, accountId = '') {
   loadContextTokens()
-  contextTokens.delete(userId)
+  const account = String(accountId ?? '').trim()
+  contextTokens.delete(account ? contextTokenKey(account, userId) : String(userId))
   persistContextTokens()
 }
 
@@ -418,7 +438,7 @@ async function typing(settings, userId, contextToken, status) {
   try {
     const cached = typingTickets.get(userId)
     let ticket = cached && Date.now() - cached.at < TYPING_TICKET_TTL_MS ? cached.ticket : ''
-    const token = contextToken || contextTokenOf(userId)
+    const token = contextToken || contextTokenOf(userId, settings.accountId)
     if (!ticket && token) {
       const response = await post(settings, 'ilink/bot/getconfig', {
         ilink_user_id: userId, context_token: token, base_info: baseInfo(),
@@ -474,7 +494,14 @@ export function decryptMedia(cipher, key, { encrypted = true } = {}) {
   return raw
 }
 
-const aesEncrypt = (plain, key) => Buffer.concat([createCipheriv('aes-128-ecb', key, null).update(plain), createCipheriv('aes-128-ecb', key, null).final()])
+// One cipher for update + final: the tail shorter than a block lives in the
+// cipher until final() pads it. Creating a second cipher for final() (issue #7)
+// dropped that tail whenever the plaintext length was not a multiple of 16 —
+// the upload still succeeded and the file opened on the phone, truncated.
+const aesEncrypt = (plain, key) => {
+  const cipher = createCipheriv('aes-128-ecb', key, null)
+  return Buffer.concat([cipher.update(plain), cipher.final()])
+}
 const paddedSize = (size) => Math.ceil((size + 1) / 16) * 16
 
 // Inbound media is referenced by a short key the framework passes back to
@@ -668,7 +695,7 @@ export function createWechatProvider(config = {}, deps = {}) {
         message_type: MSG_TYPE_BOT,
         message_state: state,
         item_list: items,
-        context_token: omitContextToken ? undefined : (contextTokenOf(chatId) || undefined),
+        context_token: omitContextToken ? undefined : (contextTokenOf(chatId, settings.accountId) || undefined),
       },
       base_info: baseInfo(),
     })
@@ -725,7 +752,7 @@ export function createWechatProvider(config = {}, deps = {}) {
         // the token is kept, because deleting it would mute the channel until the
         // user speaks again.
         const staleContext = /ret\s*=\s*(?:-2|100)|prepare failed|context token/i.test(message)
-          && Boolean(contextTokenOf(chatId))
+          && Boolean(contextTokenOf(chatId, chatAccounts.get(chatId)))
         if (staleContext) {
           log({ event: 'send', result: 'retry-without-context', reason: message.slice(0, 160), chunk: index })
           try {
@@ -804,6 +831,10 @@ export function createWechatProvider(config = {}, deps = {}) {
   return {
     id: 'wechat',
     label: '微信',
+    // The default chat is the *person* (user id), not a conversation of one bot:
+    // a re-scan for a new bot may still reach them, so an app change must not
+    // mark the default chat dead the way Feishu does.
+    defaultChatScopedToLogin: false,
     // A plain-text channel accepts any message as a question's supplement.
     freeTextAnswers: true,
     credentialsFilePath: wechatCredentialsFilePath,
@@ -924,7 +955,7 @@ export function createWechatProvider(config = {}, deps = {}) {
      * defers the notice instead of logging an error on every fresh bind.
      */
     canSendProactive(chatId) {
-      return Boolean(contextTokenOf(String(chatId ?? '')))
+      return Boolean(contextTokenOf(String(chatId ?? ''), chatAccounts.get(String(chatId ?? ''))))
     },
 
     parseInbound(message) {
@@ -955,6 +986,7 @@ export function createWechatProvider(config = {}, deps = {}) {
       const textItem = items.find((item) => item?.type === ITEM_TEXT)
       const imageKeys = []
       const files = []
+      const voiceTexts = []
       let unsupported = ''
       items.forEach((item, index) => {
         if (item?.type === ITEM_IMAGE && item.image_item?.media) {
@@ -965,13 +997,21 @@ export function createWechatProvider(config = {}, deps = {}) {
           const key = `${messageId}:${index}`
           pendingMedia.set(key, { kind: 'file', media: item.file_item.media, fileName: item.file_item.file_name })
           files.push({ fileKey: key, fileName: String(item.file_item.file_name ?? 'file.bin') })
+        } else if (item?.type === ITEM_VOICE) {
+          // iLink speech-to-text arrives as `voice_item.text`; use it as the
+          // prompt instead of dropping the message as an unsupported type (#6).
+          // The SILK audio itself is not decoded, so a voice with no transcript
+          // stays unsupported rather than becoming an empty turn.
+          const transcript = String(item.voice_item?.text ?? '').trim()
+          if (transcript) voiceTexts.push(transcript)
+          else unsupported = unsupported || 'voice:no-text'
         } else if (item?.type && ![ITEM_TEXT, ITEM_IMAGE, ITEM_FILE].includes(item.type)) {
           unsupported = unsupported || `type:${item.type}`
         }
       })
-      if (message?.context_token) rememberContextToken(chatId, String(message.context_token))
+      if (message?.context_token) rememberContextToken(chatId, String(message.context_token), accountId)
       const quoted = quoteTextOf(items)
-      const bodyText = String(textItem?.text_item?.text ?? '')
+      const bodyText = [String(textItem?.text_item?.text ?? ''), ...voiceTexts].filter(Boolean).join('\n')
       return {
         dedupeKey: messageId,
         chatId,
@@ -1025,11 +1065,11 @@ export function createWechatProvider(config = {}, deps = {}) {
         lastContentByCard.set(cardId, '')
         return cardId
       },
-      async attach({ chatId, cardId }) {
+      async attach({ chatId, cardId, accountId }) {
         const stream = streams.get(cardId)
         if (!stream) return ''
         stream.chatId = String(chatId ?? '')
-        stream.contextToken = contextTokenOf(stream.chatId)
+        stream.contextToken = contextTokenOf(stream.chatId, accountId || chatAccounts.get(stream.chatId))
         await runActions(stream, stream.engine.begin())
         return ''
       },

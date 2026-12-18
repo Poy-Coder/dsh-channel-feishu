@@ -202,6 +202,20 @@ The three defaults are security-relevant, so state them when you enable inbound:
   (`note_1` → 完成): writing an empty body is rejected by Feishu with
   `99992402 field validation failed`, which aborts the close and leaves the card frozen
   on 回复中 — a real symptom seen on 2026-11-23;
+- **a picture in the answer cannot break the card.** Card markdown renders an image only
+  from an image_key this app uploaded (`im/v1/images`); a local path or an `http(s)` URL
+  is accepted when the card entity is created, then rejected by every element write with
+  `200570 card contains invalid image keys`. On 2026-12-18 an answer ending in
+  `![Trellis 工作总览](</D:/tmp/trellis-desktop2.png>)` therefore failed to write: the card
+  froze on 流式输出中, `finalizeTurn` fell back to `sendChannelText(plainTextFromMarkdown(…))`,
+  and the chat showed the frozen card **and** the full text — the "两条回复" report.
+  `cardSafeMarkdown()` in `providers/feishu.js` runs inside `card.create` / `card.update`
+  for the answer element only (never the `note_1` footer): local files are uploaded and
+  embedded as `![alt](img_…)` (cached per path+mtime+size, so a streaming turn uploads
+  once), remote pictures become links, and anything unresolvable becomes `[图片：alt]`.
+  Fenced code is left alone. `plainTextFromMarkdown` and `providers/post.js` never paste
+  the raw `![alt](path)` syntax either — the fallback text and `native` messages say
+  `[图片：alt]`;
 - a separate **thinking process** message shows reasoning and tool calls (native CoT);
 - the acknowledgement reaction (`reactions`, default **on**) puts a `THINKING` emoji on the
   user's own message while the turn runs. Its only job is the one or two seconds before
@@ -347,6 +361,19 @@ scan instead of a manual trip to the console.
   copy** (`dsh-channel-wechat`), so editing the source alone leaves WeChat on old code —
   run `build-wechat.mjs` (or `sync-check.ps1` will report it).
 
+- **WeChat voice is read as its transcript, not as audio (issue #6).** `item.type=3`
+  is `ITEM_VOICE`; `parseInbound` takes `voice_item.text` and appends it after any
+  `text_item` with a newline. A voice item with no/blank transcript sets
+  `unsupported = 'voice:no-text'`, which drops the message with a log line — never an
+  empty turn. The SILK audio is not downloaded or decoded.
+- **WeChat outbound media must round-trip at every length (issue #7).** `aesEncrypt`
+  runs `update` + `final` on ONE `aes-128-ecb` cipher. Splitting them across two
+  ciphers emits only the padding block from `final()`, so any plaintext whose length is
+  not a multiple of 16 loses its tail silently: `getuploadurl`/upload succeed and the
+  phone opens a truncated file. `test/wechat-provider.mjs` uploads 0/1/15/16/17/20/31/
+  32/33/48/64/65-byte files plus a PNG, then decrypts the captured upload body with the
+  per-upload `aeskey`.
+
 ## 8b. Multi-account bounds
 
 (`accounts` or the provider's `feishu-accounts.json`/`wechat-accounts.json` login file)
@@ -372,6 +399,20 @@ framework reads the same `ownerOpenId` (`bindOwnerFromCredentials` prefers it ov
 WeChat `userId`), so a file-only account gets an owner before its first message, and an
 owner bound by an earlier login is rebound when the credentials name a different
 `open_id` — the app-scope reset of issue #10 relies on that.
+
+### The login owns the state (issue #10)
+
+`state.appId` records which login wrote the state (the Feishu appId, or the WeChat
+`ilink_bot_id`). `reconcileAppScope()` compares it with the current credentials and,
+when it changed, drops the session→chat map, the owner and the queued inbound while
+keeping `seenEvents`. Whether the *default chat* dies with the login is the
+provider's answer: `provider().defaultChatScopedToLogin`. Feishu declares `true`
+(a `chat_id` belongs to the app that was added to it — 230002 after a new app);
+WeChat declares `false` (the default chat is the person's `ilink_user_id`, which a
+new bot may still reach). Only a `true` provider gets `staleDefaultChatId`.
+WeChat context tokens are stored per bot (`<accountId>|<userId>` keys in
+`wechat-context-tokens.json`); the pre-0.1.47 bare-`userId` entries are still read,
+but only for the single-account bot in `wechat-channel.json`.
 
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 

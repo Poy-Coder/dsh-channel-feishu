@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.59 | 修复：回答里带本地图片时卡片写入被飞书拒（`200570 invalid image keys`），卡片停在「流式输出中」后又补发一条纯文本——聊天里看着像两条回复。现在本地图片自动上传成 image_key 嵌进卡片，URL 图片转成链接，纯文本 / native 降级也不再原样贴 `![...](...)` |
 | 0.9.58 | 修复：重新扫码换应用后「状态就绪、收发全断」——不再继承旧应用的 `defaultChatId`，启动时丢弃旧应用的会话/owner/待投递队列，出站 230002 自动清掉失效会话，主人身份即使不在 `allowedUsers` 里也放行，`/status` 直接报出这类问题（[#10](https://github.com/Poy-Coder/dsh-channel-feishu/issues/10)） |
 | 0.9.57 | 修复：单账号凭据与扫码凭据指向同一个 bot 时不再重复启动 inbound（微信 #5） |
 | 0.9.56 | 文档：多账号示例里的账号名改为中性的「账号A / 账号B」 |
@@ -80,6 +81,7 @@
 - **中断的卡片会被收尾**：进程在回答中途被杀时，那张流式卡片会在下次启动时被改写成「这一轮被中断了」并关闭 streaming，不会永远停在「思考中… 已调用 N 个工具」
 - **长任务会自动续卡**：飞书的流式卡片大约 10–20 分钟后会被平台关闭（之后写入报 `200850` / `300309`）。插件检测到就新建一张卡继续显示进度，最多续 6 次（约两小时），不会因为任务跑太久而卡在旧状态上
 - **附件**：入站图片和 `file` 消息（pdf/docx/xlsx/zip/音频）都下载到 `<workspacePath>/attachments/`，消息里附上绝对路径
+- **答复里的图片**：回答里写的 `![说明](本地路径)`（GUI 里能看到的那种截图引用）会自动上传成飞书图片、就地显示在卡片里；`http(s)` 图片变成可点的链接，找不到的文件降级成 `[图片：说明]`。图片不会再把卡片写崩——0.9.59 之前这类回答会写入失败，卡片停在「流式输出中」，随后又补发一条纯文本，聊天里看着就是两条回复
 - **会话自动创建**：全新安装时，第一条飞书消息会自动建会话和「飞书」工作区，不需要先手填 `sessionId`
 - **桌面端镜像**：在桌面 GUI 里给同一会话发的消息，会以「来自桌面端：…」转发到飞书
 - **诊断日志**：`~/.dsh/feishu-inbound.log`，JSONL、带 `level` 分级、4 MB 轮转
@@ -94,7 +96,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.58/dsh-channel-feishu-0.9.58.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.59/dsh-channel-feishu-0.9.59.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -166,12 +168,13 @@ schtasks /Create /SC MINUTE /MO 30 /TN "DSHFeishuPluginHealth" `
 
 微信 ClawBot 没有卡片，也不能编辑消息；实测客户端只在收到 FINISH 时渲染一次，重复 `client_id` 的 GENERATING 帧会被当成重复消息——所以这条通道**不做流式、也不分段推送**，走另一套策略（`providers/wechat.js` + `providers/text-stream.js`）：进度用低频进度气泡，整轮答案在结束时发一条完整消息。
 
-**能用的部分**：文本/图片/文件双向收发、提问卡以纯文本编号发出、输入状态、进度消息、一轮一条完整回答（超长才拆续条）、独立工作区（`<非系统盘>/dsh/wechat`），飞书与微信可同时在线（两个 bundle）。
+**能用的部分**：文本/图片/文件双向收发、语音（用微信带来的转写文字当提问）、提问卡以纯文本编号发出、输入状态、进度消息、一轮一条完整回答（超长才拆续条）、独立工作区（`<非系统盘>/dsh/wechat`），飞书与微信可同时在线（两个 bundle）。
 
 **已知限制**（都是协议层，不是实现偷懒）：
 
 - 没有卡片、不能编辑消息，所以回答**一轮一条完整消息**，不做流式；
 - **没有历史消息接口**。iLink 只提供 `getupdates` 长轮询，飞书那种“断线后按时间补拉漏掉的消息”在微信侧**做不到**；
+- **语音只认转写文字**：微信消息里带 `voice_item.text` 时直接当提问；没带转写文字的语音会被忽略（日志 `voice:no-text`），不改音频转写；
 - 因此微信通道用两个定时器兜底（`providers/wechat.js`）：长轮询超过 2 分钟没有完成就中止并重建（日志 `rebuild`）；游标 20 分钟没有新消息就重置一次 `get_updates_buf` 重新拉取（日志 `cursor-reset`，只接受最近 30 分钟的消息，已答的按 `message_id` 去重）。`wechat_channel_status` 的 `poll` 字段能看到 `lastOkAt` / `rebuilds` / `cursorResets` / `stalled`。
 
 **登录**：
@@ -181,6 +184,8 @@ node scripts/wechat-login.mjs --qr   # 二维码直接画在终端，并落一�
 ```
 
 流程是：发一条消息 → 手机扫码 → 凭据写入 `~/.dsh/wechat-channel.json`（0600，不入库、不进日志）。`--qr` 依赖 devDependency `qrcode`；没装时会退回打印 `QR_URL`，你可以自己渲染，不需要把登录 token 交给第三方二维码服务。
+
+> **换了 bot 重新扫码**：每次扫码都会写一份全新的凭据，不继承旧的 `defaultChatId`。启动时若发现 `ilink_bot_id` 和状态文件里记的不是同一个，会丢弃旧的「会话→聊天」绑定、owner 和排队中的入站（`seenEvents` 保留），默认会话（你的 `userId`）不受影响。`context_token` 现在按 bot 分开存（`<ilink_bot_id>|<userId>`）——同一个微信号登录两个 bot 时，各自只用自己的 token；升级前写下的旧条目仍只给单账号那个 bot 用。
 
 **端到端自测**：`node scripts/wechat-e2e.mjs` —— 等你从微信发一条消息，然后按两段回复并打印耗时，用来验证“收得到 + 发得出”。
 

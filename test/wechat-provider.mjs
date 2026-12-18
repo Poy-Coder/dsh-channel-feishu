@@ -46,7 +46,8 @@ const pngCipher = (() => {
 globalThis.fetch = async (url, init = {}) => {
   const text = typeof init.body === 'string' ? init.body : ''
   const body = text ? JSON.parse(text) : undefined
-  calls.push({ url: String(url), body })
+  const raw = init.body instanceof Uint8Array || Buffer.isBuffer(init.body) ? Buffer.from(init.body) : undefined
+  calls.push({ url: String(url), body, raw })
   const path = new URL(String(url)).pathname
   if (path.endsWith('/ilink/bot/getconfig')) return json({ ret: 0, typing_ticket: 'ticket-1' })
   if (path.endsWith('/ilink/bot/sendtyping')) return json({ ret: 0 })
@@ -146,6 +147,39 @@ const idOnlyQuote = provider.parseInbound({
   item_list: [{ type: 1, text_item: { text: '这个呢' }, ref_msg: { svr_id: '123' } }],
 })
 assert.equal(idOnlyQuote.text, '引用：[引用消息]\n\n这个呢')
+// Voice (item.type=3): the iLink speech-to-text in voice_item.text is the
+// prompt (issue #6); a voice with no transcript is still unsupported.
+const voiceOnly = provider.parseInbound({
+  message_id: 8011,
+  from_user_id: 'user@im.wechat',
+  context_token: 'ctx-1',
+  item_list: [{ type: 3, voice_item: { text: '帮我看看今天的日程' } }],
+})
+assert.equal(voiceOnly.text, '帮我看看今天的日程')
+assert.equal(voiceOnly.unsupported, '')
+const voiceMixed = provider.parseInbound({
+  message_id: 8012,
+  from_user_id: 'user@im.wechat',
+  context_token: 'ctx-1',
+  item_list: [{ type: 1, text_item: { text: '听这个' } }, { type: 3, voice_item: { text: '语音转写' } }],
+})
+assert.equal(voiceMixed.text, '听这个\n语音转写')
+assert.equal(voiceMixed.unsupported, '')
+const voiceSilent = provider.parseInbound({
+  message_id: 8013,
+  from_user_id: 'user@im.wechat',
+  context_token: 'ctx-1',
+  item_list: [{ type: 3, voice_item: { media: { full_url: 'https://fake.cdn/download?x=1' } } }],
+})
+assert.equal(voiceSilent.text, '')
+assert.equal(voiceSilent.unsupported, 'voice:no-text')
+const voiceBlank = provider.parseInbound({
+  message_id: 8014,
+  from_user_id: 'user@im.wechat',
+  context_token: 'ctx-1',
+  item_list: [{ type: 3, voice_item: { text: '   ' } }],
+})
+assert.equal(voiceBlank.unsupported, 'voice:no-text')
 
 const savedPath = await provider.downloadImage({ messageId: inbound.messageId, imageKey: inbound.imageKeys[0] })
 assert.deepEqual(readFileSync(savedPath), pngCipher.plain)
@@ -209,6 +243,35 @@ assert.equal(fileSend.body.msg.item_list[0].type, 4)
 assert.equal(fileSend.body.msg.item_list[0].file_item.file_name, 'note.txt')
 assert.equal(fileSend.body.msg.item_list[0].file_item.len, '12')
 assert.match(fileSend.body.msg.item_list[0].file_item.media.encrypt_query_param, /dl-param/)
+// 6b. The uploaded ciphertext must decrypt back to the whole file (issue #7):
+// sizes that are not a multiple of 16 used to lose their tail because a second
+// cipher's final() produced only the padding block.
+const uploadCipher = calls.filter((call) => new URL(call.url).pathname.endsWith('/upload')).at(-1).raw
+assert.equal(decryptMedia(uploadCipher, parseAesKey(uploadCall.body.aeskey)).toString(), 'hello wechat', '12 字节文件上传后可完整解回')
+for (const len of [0, 1, 15, 16, 17, 20, 31, 32, 33, 48, 64, 65]) {
+  const plain = Buffer.alloc(len, 0x41 + (len % 26))
+  const mediaPath = join(home, `media-${len}.bin`)
+  writeFileSync(mediaPath, plain)
+  const beforeMedia = calls.length
+  const sentFile = await provider.sendAttachment({ chatId: 'user@im.wechat', path: mediaPath, name: `media-${len}.bin` })
+  assert.equal(sentFile.ok, true)
+  const urlCall = calls.slice(beforeMedia).filter((call) => call.url.endsWith('/ilink/bot/getuploadurl')).at(-1)
+  const uploadCall = calls.slice(beforeMedia).filter((call) => new URL(call.url).pathname.endsWith('/upload')).at(-1)
+  assert.equal(urlCall.body.rawsize, len)
+  assert.equal(urlCall.body.filesize, Math.ceil((len + 1) / 16) * 16)
+  assert.deepEqual(decryptMedia(uploadCall.raw, parseAesKey(urlCall.body.aeskey)), plain, `${len} 字节上传后可完整解回`)
+}
+// The same encryption path covers outbound images (media_type 1).
+const pngPath = join(home, 'pic.png')
+const pngPlain = Buffer.from('89504e470d0a1a0a0000000d49484452deadbeef', 'hex')
+writeFileSync(pngPath, pngPlain)
+const beforePng = calls.length
+const sentPng = await provider.sendAttachment({ chatId: 'user@im.wechat', path: pngPath, name: 'pic.png' })
+assert.equal(sentPng.kind, 'image')
+const pngUrlCall = calls.slice(beforePng).filter((call) => call.url.endsWith('/ilink/bot/getuploadurl')).at(-1)
+assert.equal(pngUrlCall.body.media_type, 1)
+const pngUploadCall = calls.slice(beforePng).filter((call) => new URL(call.url).pathname.endsWith('/upload')).at(-1)
+assert.deepEqual(decryptMedia(pngUploadCall.raw, parseAesKey(pngUrlCall.body.aeskey)), pngPlain, '图片上传后可完整解回')
 
 // ---------------------------------------------------------------------------
 // 7. Cards are a text stream: typing on, progress suppressed, answer sent,

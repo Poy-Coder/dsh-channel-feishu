@@ -518,13 +518,21 @@ export function reconcileAppScope(config) {
   }
   const chats = state.chats && typeof state.chats === 'object' ? state.chats : {}
   for (const sessionId of Object.keys(chats)) CHAT_MEMORY.delete(sessionId)
-  const staleDefaultChatId = defaultChatId || String(state.staleDefaultChatId ?? '').trim()
+  // The session→chat map, the owner and the queue name ids of the previous login,
+  // so they go for every provider. Whether the *default chat* died with it is a
+  // provider question: a Feishu chat_id belongs to the app (dead), a WeChat default
+  // chat is the person's user id (may still work from a new bot).
+  const scoped = provider().defaultChatScopedToLogin !== false
+  const staleDefaultChatId = scoped
+    ? (defaultChatId || String(state.staleDefaultChatId ?? '').trim())
+    : ''
   writeChannelState(config, {
     appId,
     chats: {},
     owner: undefined,
     pendingInbound: [],
-    ...(staleDefaultChatId ? { staleDefaultChatId, staleDefaultChatAt: Date.now() } : {}),
+    staleDefaultChatId,
+    ...(staleDefaultChatId ? { staleDefaultChatAt: Date.now() } : {}),
     appChangedFrom: recorded,
     appChangedAt: Date.now(),
   })
@@ -711,6 +719,12 @@ function replyText(record) {
 export function plainTextFromMarkdown(text) {
   return String(text ?? '')
     .replace(/^#{1,6}\s+/gm, '')
+    // A picture in a plain-text message would arrive as raw `![alt](path)`, and a
+    // local path means nothing in the chat: name it instead of pasting the syntax.
+    .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, (_, alt) => {
+      const label = String(alt ?? '').trim()
+      return label ? `[图片：${label}]` : '[图片]'
+    })
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
@@ -1726,15 +1740,17 @@ export function appScopeWarnings(config, settings = {}) {
   const warnings = []
   const label = channelProfile(config ?? {}).label
   const row = channelProfile(config ?? {}).fileSlug
+  const wechat = String(config?.provider ?? 'feishu').trim().toLowerCase() === 'wechat'
   const allowed = Array.isArray(config?.allowedUsers)
     ? config.allowedUsers.map((value) => String(value).trim()).filter(Boolean)
     : []
   const ownerId = String(settings.ownerOpenId ?? settings.userId ?? '').trim()
   if (allowed.length > 0 && ownerId && !allowed.includes(ownerId)) {
-    warnings.push(
-      `allowedUsers 里没有当前${label}应用的主人 ${ownerId}：open_id 按应用分配，换应用后旧名单不再匹配。`
-      + `请把 profile 里 ${row}-channel 行的 allowedUsers 改成这个 open_id（主人仍可入站）。`,
-    )
+    warnings.push(wechat
+      ? `allowedUsers 里没有当前微信登录账号 ${ownerId}：user id 由登录决定，重新扫码后旧名单可能不再匹配。`
+        + `请把 profile 里 ${row}-channel 行的 allowedUsers 改成这个 id（主人仍可入站）。`
+      : `allowedUsers 里没有当前${label}应用的主人 ${ownerId}：open_id 按应用分配，换应用后旧名单不再匹配。`
+        + `请把 profile 里 ${row}-channel 行的 allowedUsers 改成这个 open_id（主人仍可入站）。`)
   }
   const defaultChatId = String(settings.defaultChatId ?? '').trim()
   const stale = String(readChannelState(config ?? {}).staleDefaultChatId ?? '').trim()
