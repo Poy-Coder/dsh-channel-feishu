@@ -162,13 +162,20 @@ Add to the profile's `cordis.patch.yml` (or the plugin's settings form):
     permissionPreset: workspace-write     # 显式固定；不写则不改会话原有策略
 ```
 
-Ask the user for their **open_id** first (`feishu_channel_status` does not expose it; the
-easiest path is to have them send one message with `allowedUsers` empty, read the sender
-id from `feishu-inbound.log`, then set the allowlist). An empty `allowedUsers` is not
-"open to everyone": the first sender binds the channel and later senders are refused —
-but that still lets a stranger take it, so prefer listing the open_id up front. The WeChat
-bundles do this automatically: the account that scanned the QR is written as the owner at
-login.
+Ask the user for their **open_id** first. `feishu_channel_status` reports `ownerOpenId` once
+`scripts/feishu-login.mjs` wrote one (that is the scanner, i.e. the user); otherwise the
+easiest path is to have them send one message with `allowedUsers` empty, read the sender id
+from `feishu-inbound.log`, then set the allowlist. An empty `allowedUsers` is not "open to
+everyone": the first sender binds the channel and later senders are refused — but that
+still lets a stranger take it, so prefer listing the open_id up front. The WeChat bundles
+do this automatically: the account that scanned the QR is written as the owner at login.
+
+The **owner is always allowed in**, even when it is missing from `allowedUsers`. That is not
+a hole in the list (everyone else is still checked): Feishu scopes `open_id` to one app, so
+after a re-scan the list names the previous app's ids and would lock the operator out of
+their own bot (issue #10). A dropped stranger still logs `dropped / sender not in
+allowedUsers` with `ownerId` and `ownerAllowed`, which is how you tell "not on the list"
+from "the list is stale".
 
 The three defaults are security-relevant, so state them when you enable inbound:
 
@@ -255,8 +262,22 @@ scan instead of a manual trip to the console.
   second DSH (or another bot framework) against the same app id; use a second app.
 - **Switching from another bot.** If the app was already connected by a third-party
   framework, stop that framework first, or the two clients will steal each other's
-  events. Binding a *different* app to this plugin is safe: sessions and chat memory are
-  keyed per app-independent session id, and the old app's channels are untouched.
+  events. Binding a *different* app to this plugin is safe for **sessions** (they are
+  app-independent), but not for anything the channel remembered *about* the old app: see
+  the next bullet.
+- **`open_id` and `chat_id` belong to one app, so a re-scan that creates a new app
+  invalidates everything the channel remembered.** The long connection reconnects and the
+  status reads "ready" while inbound is dropped as `sender not in allowedUsers` and every
+  send answers `230002 Bot/User can NOT be out of the chat` (issue #10). Three layers now
+  notice: `scripts/feishu-login.mjs` refuses to inherit `defaultChatId`/`ownerOpenId` when
+  the scan returns a different `appId` (and prints ⚠️ that `allowedUsers` needs the new
+  ids); `reconcileAppScope()` at startup records `appId` in the state file and, when it
+  changed, drops `chats`/`owner`/`pendingInbound` and marks the old `defaultChatId` as
+  `staleDefaultChatId` so `defaultChatIdOf()` stops using it; and an outbound `230002` runs
+  `forgetChatTarget()` (via the `guardDeadChatTargets` wrapper in `apply()`) which drops the
+  dead binding and marks the default stale. `seenEvents` and session bindings survive — they
+  are app-independent. The allowlist is never rewritten automatically: `/status` and
+  `feishu_channel_status` report it as a ⚠️ line instead (`appScopeWarnings`).
 - **Rate limits are real.** Feishu returns `230020` when a chat is written too fast; the
   card writer stays at ~200 ms per update, backs off 2 s on that error, and retries the
   final close once. Do not lower the interval.
@@ -346,7 +367,11 @@ markers stay per account (`runtimeMarkerPath` keeps the `-state.<id>` suffix).
 (with `ownerOpenId` when the registration returns it); the provider's `extraAccounts()`
 advertises them and `startInbound` starts them within one 15 s poll — no restart. A
 file-only account carries no config entry, so the provider resolves its appId/appSecret
-from that file, and its `allowedUsers` comes from `ownerOpenId` when present.
+from that file, and its `allowedUsers` comes from `ownerOpenId` when present. The
+framework reads the same `ownerOpenId` (`bindOwnerFromCredentials` prefers it over the
+WeChat `userId`), so a file-only account gets an owner before its first message, and an
+owner bound by an earlier login is rebound when the credentials name a different
+`open_id` — the app-scope reset of issue #10 relies on that.
 
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 

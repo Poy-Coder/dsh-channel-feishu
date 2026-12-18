@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.58 | 修复：重新扫码换应用后「状态就绪、收发全断」——不再继承旧应用的 `defaultChatId`，启动时丢弃旧应用的会话/owner/待投递队列，出站 230002 自动清掉失效会话，主人身份即使不在 `allowedUsers` 里也放行，`/status` 直接报出这类问题（[#10](https://github.com/Poy-Coder/dsh-channel-feishu/issues/10)） |
 | 0.9.57 | 修复：单账号凭据与扫码凭据指向同一个 bot 时不再重复启动 inbound（微信 #5） |
 | 0.9.56 | 文档：多账号示例里的账号名改为中性的「账号A / 账号B」 |
 | 0.9.54 | **扫码添加飞书账号**：`feishu-login.mjs --account <id> --begin/--poll` 写入 `feishu-accounts.json`，最多 15 秒自动接入，不用重启 |
@@ -93,7 +94,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.57/dsh-channel-feishu-0.9.57.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.58/dsh-channel-feishu-0.9.58.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -331,6 +332,8 @@ node scripts/feishu-login.mjs --poll    # 检查结果：0 成功、2 还在等�
 
 应用升级后如果提示权限不足，跑 `node scripts/feishu-login.mjs --fix`，扫码一次补齐缺失的权限——不用回后台逐项点。
 
+> **换应用（这次扫码建出来的是新应用）**：`open_id` 和 `chat_id` 都**按应用分配**，新机器人在旧会话里不存在。所以 appId 变了时脚本不会继承旧的 `defaultChatId`，也不留旧的 `ownerOpenId`，并打印一条 ⚠️ 提示——你要把 profile 里的 `allowedUsers` 换成新应用的 open_id（`--status` 会打印当前 `owner:`，就是它）。插件启动时也会自己丢掉旧应用的会话、owner 和待投递队列，出站报 `230002` 时会清掉那个失效会话；`/status` 会把「名单里没有当前应用的主人」「默认会话属于上一个应用」直接列成 ⚠️ 行。同应用的 `--fix` 不受影响，`defaultChatId` 照旧保留。
+
 > **注意**：扫码创建的是「个人 Agent」类型应用，适合一人一机一号的用法。企业内多人共用的部署仍建议按方式二手动创建，便于管理员管控权限与发布。
 
 **方式二：手动创建**
@@ -389,6 +392,8 @@ node scripts/feishu-login.mjs --account fs2 --poll
 ## 允许名单
 
 `allowedUsers` 为空时**不是对所有人开放**，但也**不是安全默认**：第一个给机器人发消息的人会被记为该通道的 owner，之后其他人发消息会被拒绝并收到一条说明。
+
+owner 本身**始终可以入站**，即使它不在 `allowedUsers` 里（微信是扫码登录的账号，飞书是扫码人写进凭据的 `ownerOpenId`）。这不是给名单开口子——名单对其他人照旧生效——而是因为飞书的 `open_id` 按应用分配：换了应用以后，旧名单里的 open_id 一个都匹配不上，不兜底就会把你本人也挡在门外（[#10](https://github.com/Poy-Coder/dsh-channel-feishu/issues/10)）。被挡下的陌生人仍记 `dropped / sender not in allowedUsers`，日志里同时带上 `ownerId` 和 `ownerAllowed`，方便判断是不是名单过期。
 
 这意味着把机器人拉进群、或者链接被人转发出去时，**第一个说话的人就成了主人**。生产环境请显式写出 open_id：
 
@@ -535,6 +540,7 @@ permissionPreset: workspace-write   # 写限定在工作区，越界走审批卡
 | 插件加载失败、工具全消失 | 检查 `package.json` 是否被写成带 BOM 的 UTF-8 |
 | 发文件报权限错误 | 应用要开 `im:resource` 上传权限 |
 | 同一 App 两条长连接 | 只能有一个通道插件用这个 App，旧通道要先 `disabled: true` |
+| 重新扫码换了应用后 status 显示就绪，但入站报 `sender not in allowedUsers`、出站报 `230002` | `open_id` / `chat_id` 按应用分配，旧名单和旧会话对新机器人无效。0.9.58 起：启动时自动丢弃旧应用的会话/owner/待投递队列，旧 `defaultChatId` 不再使用，出站 `230002` 会清掉失效会话，`/status` 会把这两件事列成 ⚠️ 行；照提示把 `allowedUsers` 和 `defaultChatId` 换成新应用的即可（扫码人就是新 owner，仍可入站） |
 
 ## 遇到问题
 
