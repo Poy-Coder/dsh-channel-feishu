@@ -95,6 +95,11 @@ test('代码块里的图片语法是示例，不改写', async () => {
   assert.equal(await cardSafeMarkdown('https://open.feishu.cn', 'tok', text), text)
 })
 
+test('行内代码里的图片语法是示例，不改写', async () => {
+  const text = '写法是 `![说明](/tmp/a.png)`，卡片里会变成图片。'
+  assert.equal(await cardSafeMarkdown('https://open.feishu.cn', 'tok', text), text)
+})
+
 test('provider 写卡片前先做图片安全化，footer 写入保持原样', async () => {
   calls.length = 0
   const provider = createFeishuProvider({ provider: 'feishu', workspacePath: '/ws', accounts: [] }, {})

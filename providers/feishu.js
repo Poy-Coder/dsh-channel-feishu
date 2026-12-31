@@ -494,13 +494,13 @@ async function imageKeyForFile(base, token, path, signal) {
   }
 }
 
-async function rewriteImageLine(base, token, line, signal) {
-  const matches = [...line.matchAll(MARKDOWN_IMAGE)]
-  if (matches.length === 0) return line
+async function rewriteImagesInText(base, token, chunk, signal) {
+  const matches = [...chunk.matchAll(MARKDOWN_IMAGE)]
+  if (matches.length === 0) return chunk
   let out = ''
   let last = 0
   for (const match of matches) {
-    out += line.slice(last, match.index)
+    out += chunk.slice(last, match.index)
     last = match.index + match[0].length
     const label = String(match[1] ?? '').trim()
     const target = imageTarget(match[2])
@@ -511,7 +511,21 @@ async function rewriteImageLine(base, token, line, signal) {
     if (/^https?:\/\//i.test(target)) { out += label ? `[${label}](${target})` : `[图片](${target})`; continue }
     out += label ? `[图片：${label}]` : '[图片]'
   }
-  return out + line.slice(last)
+  return out + chunk.slice(last)
+}
+
+async function rewriteImageLine(base, token, line, signal) {
+  if (!line.includes('![')) return line
+  // Inline code is an example of the syntax, not a picture: only the prose around
+  // it is rewritten (`![alt](path)` quoted in backticks must survive intact).
+  const parts = line.split(/(`+[^`]*`+)/)
+  if (parts.length === 1) return rewriteImagesInText(base, token, line, signal)
+  const next = []
+  for (const part of parts) {
+    if (/^`+[^`]*`+$/.test(part)) { next.push(part); continue }
+    next.push(await rewriteImagesInText(base, token, part, signal))
+  }
+  return next.join('')
 }
 
 /**

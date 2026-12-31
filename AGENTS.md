@@ -414,6 +414,44 @@ WeChat context tokens are stored per bot (`<accountId>|<userId>` keys in
 `wechat-context-tokens.json`); the pre-0.1.47 bare-`userId` entries are still read,
 but only for the single-account bot in `wechat-channel.json`.
 
+### A failed send must not mute the channel forever (0.9.60)
+
+`forgetChatTarget()` writes `staleDefaultChatId` after one `230002`, which is right
+when the app changed or the bot really left the chat, but that error can also be
+transient. The marker is cleared as soon as the **same** chat is proved reachable
+again; neither the configured `defaultChatId` nor credentials are rewritten:
+
+- `noteChatReachable(config, chatId, source)` clears only a matching marker in the
+  given scope's state file and logs `channel/default-chat-recovered`.
+- `recoverStaleDefaultChat(config)` calls `provider().checkStatus()` and clears only
+  on `defaultChatUsable === true`. `false`, `undefined`, a thrown error, or a
+  different chat leaves the marker untouched. `startInboundForAccount` calls it
+  once at startup and then only while the marker exists, at 1→2→4… minutes capped
+  at 30 (one probe in flight at a time); a healthy channel spends zero calls. This probe runs even with
+  `reconcile: false` because it protects outbound replies, not history catch-up.
+- `statusTool` does the same when its `checkStatus` probe returns usable=true,
+  and every successful guarded outbound call (`guardDeadChatTargets`) clears a
+  matching stale marker.
+- `switchToNewSession()` calls `rememberChat()` immediately, including bare `/new`
+  (previously only a first prompt bound the new session). The inbound `/new` that
+  arrived during the 2026-12-29 incident proved the chat was alive but left the
+  old stale marker in place and its confirmation failed with 230002.
+
+Tests: `test/stale-heal.mjs` (status probe, send success, inconclusive probes,
+bare `/new` binding) and `test/stale-heal-auto.mjs` (startup self-heal without a
+tool call, no extra probe when healthy).
+
+### DSH 0.4.x version range (0.9.60, issue #11)
+
+The manifest range `engines.dsh` is `>=0.2.2-rc.3 <0.5.0`. The previous upper
+bound `<0.4.0` excluded formal 0.4.x releases after the alpha/beta prereleases
+(`0.4.1-alpha.1` is above `0.4.0`), so Plugin Manager rejected the bundle as
+`incompatible-version` even though the interfaces the plugin uses did not change.
+The built-in `PLUGIN_DSH_RANGE` / `versionSatisfies` runtime-mismatch warning reads
+this same manifest field, so widening the manifest covers both checks. Publish
+0.9.60 (or newer) after validating against the alpha; do not ask users to pin a
+version exemption for the new range.
+
 ## 9. How this differs from other Feishu plugins (tell the user if they ask)
 
 - **Group chat is deliberately out of scope, and there is a better tool for it.** This

@@ -53,6 +53,7 @@
 
 | 版本 | 改了什么 |
 |---|---|
+| 0.9.60 | 修复：① 瞬时 `230002` 留下的默认会话失效标记不会自愈——状态探测或发送成功确认会话可用后自动清除，启动时立即复探、后台退避复探；`/new` 立刻绑定新会话并清掉同会话旧标记，不再「状态就绪但回复消失」。② `engines.dsh` 放宽到 `>=0.2.2-rc.3 <0.5.0`，适配 DSH 0.4.x（含 `0.4.1-alpha.1`，[#11](https://github.com/Poy-Coder/dsh-channel-feishu/issues/11)） |
 | 0.9.59 | 修复：回答里带本地图片时卡片写入被飞书拒（`200570 invalid image keys`），卡片停在「流式输出中」后又补发一条纯文本——聊天里看着像两条回复。现在本地图片自动上传成 image_key 嵌进卡片，URL 图片转成链接，纯文本 / native 降级也不再原样贴 `![...](...)` |
 | 0.9.58 | 修复：重新扫码换应用后「状态就绪、收发全断」——不再继承旧应用的 `defaultChatId`，启动时丢弃旧应用的会话/owner/待投递队列，出站 230002 自动清掉失效会话，主人身份即使不在 `allowedUsers` 里也放行，`/status` 直接报出这类问题（[#10](https://github.com/Poy-Coder/dsh-channel-feishu/issues/10)） |
 | 0.9.57 | 修复：单账号凭据与扫码凭据指向同一个 bot 时不再重复启动 inbound（微信 #5） |
@@ -96,7 +97,7 @@ dsh plugin add dsh-channel-feishu
 
 ```bash
 dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu
-dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.59/dsh-channel-feishu-0.9.59.tgz
+dsh plugin add https://github.com/Poy-Coder/dsh-channel-feishu/releases/download/v0.9.60/dsh-channel-feishu-0.9.60.tgz
 ```
 
 依赖必须用扁平结构装（非 ASCII 目录下 pnpm 的软链会把路径写坏）：`pnpm install --node-linker=hoisted`。
@@ -135,7 +136,7 @@ appId/appSecret，先用飞书接口校验 token，再以 UTF-8 无 BOM 写入�
 
 ## 版本兼容
 
-manifest 里声明了 `engines.dsh`（当前 `>=0.2.2-rc.3 <0.4.0`），DSH 在加载前会按这个范围检查：
+manifest 里声明了 `engines.dsh`（当前 `>=0.2.2-rc.3 <0.5.0`），DSH 在加载前会按这个范围检查。0.9.60 起支持 DSH 0.4.x 全系，包括 `0.4.1-alpha.1`（此前 `<0.4.0` 的上限会把它拒载，[#11](https://github.com/Poy-Coder/dsh-channel-feishu/issues/11)）：
 
 - **不在范围内**：插件管理器拒绝激活，并给出「要求 … ／当前 …」的说明（设置 → 插件里能看到），不会静默失效；
 - **想强跑**：可以给这一版 DSH 一个精确版本豁免（插件管理器或 `dsh plugin allow-version`），风险自负；
@@ -546,6 +547,7 @@ permissionPreset: workspace-write   # 写限定在工作区，越界走审批卡
 | 发文件报权限错误 | 应用要开 `im:resource` 上传权限 |
 | 同一 App 两条长连接 | 只能有一个通道插件用这个 App，旧通道要先 `disabled: true` |
 | 重新扫码换了应用后 status 显示就绪，但入站报 `sender not in allowedUsers`、出站报 `230002` | `open_id` / `chat_id` 按应用分配，旧名单和旧会话对新机器人无效。0.9.58 起：启动时自动丢弃旧应用的会话/owner/待投递队列，旧 `defaultChatId` 不再使用，出站 `230002` 会清掉失效会话，`/status` 会把这两件事列成 ⚠️ 行；照提示把 `allowedUsers` 和 `defaultChatId` 换成新应用的即可（扫码人就是新 owner，仍可入站） |
+| 用着用着突然「只进不出」，status 显示就绪但默认会话被停止使用 | 某次出站瞬时 `230002` 把默认会话标成了失效，飞书恢复后旧版本不会自己清掉。0.9.60 起：启动时立即复探、后台按 1→2→4…最多 30 分钟退避复探，状态探测或显式发送成功确认同一会话可用也会立刻清除；`/new` 会立即绑定新会话并清掉同会话旧标记。确认升级并重启 DSH 后仍显示失效，再检查机器人是否真的还在该单聊里（或重新扫码换应用） |
 
 ## 遇到问题
 
